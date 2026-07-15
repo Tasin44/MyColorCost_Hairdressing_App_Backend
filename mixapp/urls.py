@@ -25,7 +25,12 @@ from .views import (
     EarningOverviewView , # ✅ ADD THIS
     AccountsDashboardOverviewView
 )
-from .new_views import NewMixView, NewMixDetailView
+from .new_views import (
+    NewMixView, NewMixDetailView,
+    NewMixCreateViewV2, NewMixUpdateViewV2,
+    NewExpenseView, NewExpenseDetailView,
+    AccountsDepartmentView, AccountsDepartmentDetailView,
+)
  
 app_name = 'mixapp'
 
@@ -36,8 +41,19 @@ router.register(r'expenses', ExpenseViewSet, basename='expense')  # ✅ ADD THIS
 
 urlpatterns = [
     # ===== NEW API ENDPOINTS =====
+    # V2 — must come BEFORE 'mixes/new/' to avoid URL conflicts
+    path('mixes/new/new/', NewMixCreateViewV2.as_view(), name='new-mix-create-v2'),
+    path('mixes/new/new/<int:mix_id>/', NewMixUpdateViewV2.as_view(), name='new-mix-update-v2'),
     path('mixes/new/', NewMixView.as_view(), name='new-mix-create-list'),
     path('mixes/<int:mix_id>/new/', NewMixDetailView.as_view(), name='new-mix-detail'),
+
+    # ===== NEW EXPENSE API (no frequency field) =====
+    path('expenses/', NewExpenseView.as_view(), name='new-expense-list-create'),
+    path('expenses/<int:expense_id>/', NewExpenseDetailView.as_view(), name='new-expense-detail'),
+
+    # ===== ACCOUNTS DEPARTMENT =====
+    path('accounts_department/', AccountsDepartmentView.as_view(), name='accounts-department'),
+    path('accounts_department/<int:override_id>/', AccountsDepartmentDetailView.as_view(), name='accounts-department-detail'),
 
     # Shop Products (Master Catalog)
     path('shop-products/', ShopProductListView.as_view(), name='shop-product-list'),

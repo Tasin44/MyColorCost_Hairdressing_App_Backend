@@ -929,3 +929,26 @@ class Expense(models.Model):
 
 
 
+#=================================================================
+# Accounts Override
+#=================================================================
+
+class AccountsOverride(models.Model):
+    """Stores manual overrides for accounts department totals per user/period"""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='accounts_overrides')
+    filter_type = models.CharField(max_length=20)  # 'monthly' or 'yearly'
+    year = models.IntegerField()
+    month = models.IntegerField(null=True, blank=True)
+    
+    total_income = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    total_expense = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    total_color_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        unique_together = ('user', 'filter_type', 'year', 'month')
+
+    def __str__(self):
+        return f"{self.user} - {self.filter_type} - {self.year}-{self.month}"
