@@ -13,7 +13,8 @@ from django.conf import settings
 class ShopProductListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for product listings"""
     image_url = serializers.SerializerMethodField()
-    retailer_name = serializers.SerializerMethodField() 
+    retailer_name = serializers.SerializerMethodField()
+    price_with_vat = serializers.SerializerMethodField()  # ✅ computed: (discounted_price or market_price) + VAT
 
     class Meta:
         model = ShopProduct
@@ -21,6 +22,7 @@ class ShopProductListSerializer(serializers.ModelSerializer):
             'id', 'name', 'image_url','description', 'market_price','discounted_market_price','average_rating', 'total_reviews',
             'quantity', 'stock_status', 'retailer_name'  ,'vat',
             'promo_is_active', 'promo_buy_quantity', 'promo_free_quantity',  #added for promo
+            'price_with_vat',  # ✅ added: final price the customer pays (base price + VAT)
         ]
     '''
     def get_image_url(self, obj):
@@ -49,6 +51,18 @@ class ShopProductListSerializer(serializers.ModelSerializer):
         if obj.retailer:
             return obj.retailer.business_name
         return "Unknown"
+
+    def get_price_with_vat(self, obj):
+        """Returns base price + VAT.
+        Base price = discounted_market_price if available, else market_price.
+        VAT field stores the percentage (e.g. 10.00 means 10%).
+        """
+        base_price = obj.discounted_market_price if obj.discounted_market_price is not None else obj.market_price
+        if base_price is None:
+            return None
+        vat_percent = obj.vat if obj.vat is not None else Decimal('0.00')
+        vat_amount = base_price * (vat_percent / Decimal('100'))
+        return str((base_price + vat_amount).quantize(Decimal('0.01')))
  
 class ShopProductDetailSerializer(serializers.ModelSerializer):
     """Detailed serializer for single product view"""

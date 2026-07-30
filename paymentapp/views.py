@@ -234,6 +234,7 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
                     and product.promo_buy_quantity
                     and product.promo_free_quantity):
                 from retailerapp.promo_utils import calculate_promo_price
+                from math import floor
                 product_total = calculate_promo_price(
                     unit_price=unit_price,
                     quantity=quantity,
@@ -241,9 +242,19 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
                     promo_free_qty=product.promo_free_quantity
                 )
                 promo_label = f"Buy {product.promo_buy_quantity} Get {product.promo_free_quantity} Free"
+                # ✅ Calculate how many free items the customer receives
+                set_size = product.promo_buy_quantity + product.promo_free_quantity
+                complete_sets = floor(quantity / set_size)
+                # If quantity exactly meets promo_buy_quantity (e.g. buy 2 → get 1 free),
+                # treat it as 1 complete set so the free item is awarded.
+                if complete_sets == 0 and quantity >= product.promo_buy_quantity:
+                    complete_sets = 1
+                free_items = complete_sets * product.promo_free_quantity
+                total_received_quantity = quantity + free_items
             else:
                 product_total = unit_price * quantity
                 promo_label = None
+                total_received_quantity = quantity
             #=========================================================================/
             # retailer_data[retailer.id]['products'].append({
             #     'name': item.shop_product.name,
@@ -253,19 +264,20 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
             # })
             retailer_data[retailer.id]['products'].append({
             'name': product.name,
-            'quantity': quantity,
+            'quantity': total_received_quantity,   # ✅ total items customer receives (paid + free)
             'price': unit_price,
             'total': product_total,
             'promo_label': promo_label,      # ✅ e.g. "Buy 5 Get 1 Free" or None
-            'product_obj': product  # ✅ ADD THIS for later use
+            'product_obj': product,          # ✅ ADD THIS for later use
+            'paid_quantity': quantity,       # ✅ original requested quantity for stock deduction
             })
             retailer_data[retailer.id]['product_total'] += product_total
             total_amount += product_total
-            # ✅ NEW: Add to response list
+            # ✅ Add to response list — show total received quantity (paid + free)
             response_products.append({
                 'id': product.id,
                 'name': product.name,
-                'quantity': quantity,
+                'quantity': total_received_quantity,  # ✅ what customer actually receives
                 #'price': str(product.market_price),
                 'price': unit_price,
                 'subtotal': str(product_total),
@@ -384,13 +396,21 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
             # ✅ DEV ONLY: Decrease quantities immediately
             # Remove this code when you deploy to production! (Webhooks will work then)
             from django.db.models import F
-            for product_id, quantity in product_quantity_map.items():
+            # ✅ Build a map of product_id -> total quantity to deduct from stock
+            # (includes free items so stock reflects actual items dispatched)
+            stock_deduction_map = {}
+            for data in retailer_data.values():
+                for product_data in data['products']:
+                    pid = product_data['product_obj'].id
+                    stock_deduction_map[pid] = product_data['quantity']  # total received (paid + free)
+
+            for product_id, deduct_qty in stock_deduction_map.items():
                 ShopProduct.objects.filter(id=product_id).update(
-                    quantity=F('quantity') - quantity
+                    quantity=F('quantity') - deduct_qty
                 )
 
             # Refresh and update stock status
-            products_to_update = ShopProduct.objects.filter(id__in=product_quantity_map.keys())
+            products_to_update = ShopProduct.objects.filter(id__in=stock_deduction_map.keys())
             for product in products_to_update:
                 if product.quantity <= 0:
                     product.stock_status = 'out_of_stock'
