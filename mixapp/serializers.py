@@ -71,6 +71,7 @@ class ShopProductDetailSerializer(serializers.ModelSerializer):
     retailer_name = serializers.SerializerMethodField()  # ✅ ADD THIS
     delivery_areas = serializers.SerializerMethodField()  # ✅ ADD THIS
     delivery_charge = serializers.SerializerMethodField()  # ✅ ADD THIS
+    price_with_vat = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -79,7 +80,7 @@ class ShopProductDetailSerializer(serializers.ModelSerializer):
             'id', 'name', 'description', 'image_url',
             'market_price','discounted_market_price', 'average_rating',
             'total_reviews', 'barcode', 'stock_quantity','in_stock','expiry_date', 'created_at','api_data',  # ✅ ADD THIS
-            'quantity', 'stock_status', 'retailer_name',  # ✅ ADD THESE
+            'quantity', 'stock_status', 'retailer_name', 'vat', 'price_with_vat', # ✅ ADD THESE
             'delivery_areas', 'delivery_charge' , # ✅ ADD THESE
             'promo_is_active', 'promo_buy_quantity', 'promo_free_quantity',  #added for promo
         ]
@@ -107,6 +108,14 @@ class ShopProductDetailSerializer(serializers.ModelSerializer):
         if obj.retailer:
             return obj.retailer.business_name
         return "Unknown"
+
+    def get_price_with_vat(self, obj):
+        base_price = obj.discounted_market_price if obj.discounted_market_price is not None else obj.market_price
+        if base_price is None:
+            return None
+        vat_percent = obj.vat if obj.vat is not None else Decimal('0.00')
+        vat_amount = base_price * (vat_percent / Decimal('100'))
+        return str((base_price + vat_amount).quantize(Decimal('0.01')))
     
     # ✅ ADD THIS METHOD
     def get_delivery_areas(self, obj):

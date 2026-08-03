@@ -219,16 +219,20 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
             
             '''
             if product.discounted_market_price is not None:
-                unit_price = product.discounted_market_price
+                base_unit_price = product.discounted_market_price
             else:
-                unit_price = product.market_price
+                base_unit_price = product.market_price
                 
-            if unit_price is None:
+            if base_unit_price is None:
                 delivery_address.delete()
                 return self.error_response(
                     f"Price missing for product {product.name}",
                     status_code=400
                 )
+            
+            vat_percent = product.vat if product.vat is not None else Decimal('0.00')
+            vat_amount = base_unit_price * (vat_percent / Decimal('100'))
+            unit_price = (base_unit_price + vat_amount).quantize(Decimal('0.01'))
             # ✅ Apply Buy X Get Y Free promo if active
             if (product.promo_is_active
                     and product.promo_buy_quantity
