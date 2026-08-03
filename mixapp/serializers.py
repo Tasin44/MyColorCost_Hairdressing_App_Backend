@@ -773,7 +773,7 @@ class CreateMixSerializer(serializers.ModelSerializer):
             )
             
             # Reduce product weight
-            user_product.reduce_weight(product_data['used_weight'])
+            # user_product.reduce_weight(product_data['used_weight'])  # NOT reducing weight as requested
         
         # Calculate mix total cost and profit
         mix.calculate_total_cost()

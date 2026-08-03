@@ -1078,7 +1078,7 @@ class MixAddProductView(StandardResponseMixin, APIView):
         # mix.save(update_fields=['charged_amount', 'updated_at'])  # ✅ Specify fields
         mix.save(update_fields=['updated_at'])  # ✅ Specify fields
         # Reduce product weight in inventory
-        user_product.reduce_weight(used_weight)
+        # user_product.reduce_weight(used_weight)  # NOT reducing weight as requested
 
 
         # Recalculate mix total cost

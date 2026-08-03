@@ -231,7 +231,7 @@ class NewMixCreateSerializer(serializers.Serializer):
                 )
 
                 # Reduce product weight
-                up.reduce_weight(used_weight)
+                # up.reduce_weight(used_weight)  # NOT reducing weight as requested
 
             # Update bowl total cost
             bowl.calculate_total_cost()
@@ -384,9 +384,13 @@ class BowlProductInputSerializerV2(serializers.Serializer):
 
 
 class BowlInputSerializerV2(serializers.Serializer):
-    """Input: one bowl (V2 — no charged_amount per bowl)."""
+    """Input: one bowl (V2 — fallback for charged_amount per bowl)."""
     service_name = serializers.CharField(max_length=255)
     mix_name = serializers.CharField(max_length=255)
+    charged_amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, allow_null=True,
+        min_value=Decimal('0.00')
+    )
     bleach_timer_start_time = serializers.CharField(
         max_length=50, required=False, allow_null=True, allow_blank=True
     )
@@ -509,6 +513,9 @@ class NewMixCreateSerializerV2(serializers.Serializer):
         service_type_raw = validated_data['service_type']
         bowls_data = validated_data.get('bowls', [])
         charged_amount = validated_data.get('charged_amount') or Decimal('0.00')
+        if charged_amount == Decimal('0.00'):
+            # Fallback to summing up bowl charged amounts if top-level is missing/zero
+            charged_amount = sum((Decimal(str(b.get('charged_amount') or '0.00')) for b in bowls_data), Decimal('0.00'))
         service_date = validated_data.get('service_date')
 
         # Resolve service_type FK (try numeric ID first, then name)
@@ -557,7 +564,7 @@ class NewMixCreateSerializerV2(serializers.Serializer):
                 service_name=bowl_data['service_name'],
                 mix_name=bowl_data['mix_name'],
                 bleach_timer_start_time=bowl_data.get('bleach_timer_start_time'),
-                # charged_amount intentionally NOT set per-bowl in V2
+                charged_amount=bowl_data.get('charged_amount') or Decimal('0.00'),
             )
 
             for prod_data in bowl_data.get('products', []):
@@ -567,10 +574,12 @@ class NewMixCreateSerializerV2(serializers.Serializer):
                 raw_user_price = prod_data.get('user_price') or up.user_price or Decimal('0.00')
                 used_weight = prod_data['used_weight']
 
-                # Cost formula: (user_price * used_weight) / 100
-                each_item_cost = (
-                    Decimal(str(raw_user_price)) * Decimal(str(used_weight))
-                ) / Decimal('100')
+                original_weight = up.original_weight_grams
+                if original_weight and original_weight > 0:
+                    price_per_gram = Decimal(str(raw_user_price)) / original_weight
+                    each_item_cost = (price_per_gram * Decimal(str(used_weight))).quantize(Decimal('0.01'))
+                else:
+                    each_item_cost = Decimal('0.00')
 
                 BowlProduct.objects.create(
                     bowl=bowl,
@@ -689,6 +698,8 @@ class NewMixUpdateSerializerV2(serializers.Serializer):
 
         if 'charged_amount' in validated_data:
             instance.charged_amount = validated_data['charged_amount'] or Decimal('0.00')
+        elif 'bowls' in validated_data:
+            instance.charged_amount = sum((Decimal(str(b.get('charged_amount') or '0.00')) for b in validated_data['bowls']), Decimal('0.00'))
 
         if 'service_date' in validated_data:
             instance.created_date = validated_data['service_date']
@@ -704,6 +715,7 @@ class NewMixUpdateSerializerV2(serializers.Serializer):
                     service_name=bowl_data['service_name'],
                     mix_name=bowl_data['mix_name'],
                     bleach_timer_start_time=bowl_data.get('bleach_timer_start_time'),
+                    charged_amount=bowl_data.get('charged_amount') or Decimal('0.00'),
                 )
 
                 for prod_data in bowl_data.get('products', []):
@@ -713,7 +725,12 @@ class NewMixUpdateSerializerV2(serializers.Serializer):
                     raw_user_price = prod_data.get('user_price') or up.user_price or Decimal('0.00')
                     used_weight = prod_data['used_weight']
 
-                    each_item_cost = (Decimal(str(raw_user_price)) * Decimal(str(used_weight))) / Decimal('100')
+                    original_weight = up.original_weight_grams
+                    if original_weight and original_weight > 0:
+                        price_per_gram = Decimal(str(raw_user_price)) / original_weight
+                        each_item_cost = (price_per_gram * Decimal(str(used_weight))).quantize(Decimal('0.01'))
+                    else:
+                        each_item_cost = Decimal('0.00')
 
                     BowlProduct.objects.create(
                         bowl=bowl,
