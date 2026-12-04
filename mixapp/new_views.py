@@ -423,6 +423,63 @@ class NewExpenseDetailView(NewStandardResponseMixin, APIView):
         )
 
 
+class MonthlyExpenseDeleteView(NewStandardResponseMixin, APIView):
+    """
+    DELETE /mix/expenses/monthly/?year=2026&month=12
+    (also accepts {"year": 2026, "month": 12} in request body)
+    Deletes all expenses for the authenticated user in the given year & month.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _get_owner(self, user):
+        if user.role == 'staff' and hasattr(user, 'staff_profile'):
+            return user.staff_profile.main_user
+        return user
+
+    @transaction.atomic
+    def delete(self, request):
+        raw_year = request.query_params.get('year') or request.data.get('year')
+        raw_month = request.query_params.get('month') or request.data.get('month')
+
+        if raw_year is None or raw_month is None:
+            return self.error_response(
+                "Both 'year' and 'month' are required (e.g. ?year=2026&month=12).",
+                status_code=400,
+            )
+
+        try:
+            year = int(raw_year)
+            month = int(raw_month)
+        except (ValueError, TypeError):
+            return self.error_response("Invalid 'year' or 'month' format.", status_code=400)
+
+        if not (1 <= month <= 12):
+            return self.error_response("Month must be between 1 and 12.", status_code=400)
+
+        owner = self._get_owner(request.user)
+        queryset = Expense.objects.filter(
+            user=owner,
+            created_at__year=year,
+            created_at__month=month,
+        )
+        deleted_count, _ = queryset.delete()
+        month_label = calendar_month_name[month]
+
+        return self.success_response(
+            data={
+                'year': year,
+                'month': month,
+                'month_name': month_label,
+                'deleted_count': deleted_count,
+            },
+            message=(
+                f"Deleted {deleted_count} expense(s) for {month_label} {year}."
+                if deleted_count > 0
+                else f"No expenses found for {month_label} {year}."
+            ),
+        )
+
+
 # ===========================================================================
 # Accounts Department  —  GET/PATCH /mix/accounts_department/
 #

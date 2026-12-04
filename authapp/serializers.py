@@ -434,6 +434,7 @@ class DeleteUserSerializer(serializers.Serializer):
             )
         return value
 '''
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] Used by DELETE /auth/profile/delete/
 class ConfirmDeleteUserSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
@@ -477,12 +478,14 @@ class MeSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(obj.image.url)
         return None
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] Used by POST /auth/sub-users/
 class SubUserInviteResponseSerializer(serializers.ModelSerializer):
     class Meta:
         model = SubUser
         fields = ['id', 'email', 'is_active', 'created_at']
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] Used by /auth/sub-users/ & /auth/sub-users/<uuid:sub_user_id>/
 class SubUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = SubUser
@@ -490,6 +493,7 @@ class SubUserSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] Used by POST /auth/sub-users/
 class SubUserCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = SubUser

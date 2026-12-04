@@ -28,10 +28,12 @@ urlpatterns = [
     path('subscription/create/', CreateSubscriptionView.as_view(), name='subscription-create'),
     
     # Subscription
-    path('subscription/status/', SubscriptionStatusView.as_view(), name='subscription-status'),
+    # [COMMENTED OUT - DUPLICATE API] Duplicate of line 19 (/affiliate/subscription/status/)
+    # path('subscription/status/', SubscriptionStatusView.as_view(), name='subscription-status'),
     
     # RevenueCat webhook
-    path('webhook/revenuecat/', revenuecat_webhook, name='revenuecat-webhook'),
+    # [COMMENTED OUT - DUPLICATE API] Duplicate of line 22 (/affiliate/webhook/revenuecat/)
+    # path('webhook/revenuecat/', revenuecat_webhook, name='revenuecat-webhook'),
 
     # ✅ Public referral landing page (HTML)
     path('referral/join/', ReferralLandingPageView.as_view(), name='referral-landing'),

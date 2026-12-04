@@ -438,6 +438,7 @@ class MissingProductRequestView(StandardResponseMixin, APIView):
         # )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN retailerapp/urls.py] GET/POST /retailer/delivery-addresses/
 class DeliveryAddressListCreateView(StandardResponseMixin, APIView):
     """
     List or create delivery addresses (customer side).
@@ -928,6 +929,7 @@ class RetailerStripeStatusView(StandardResponseMixin, APIView):
 
 
 @csrf_exempt
+# [OLD/DUPLICATE API - COMMENTED OUT IN retailerapp/urls.py] Duplicate of RetailerDashboardView at /retailer/dashboard/
 def retailer_dashboard_view(request):
     """Render dashboard with Stripe onboarding status"""
     account_id = request.GET.get("account_id")

@@ -28,7 +28,7 @@ from .views import (
 from .new_views import (
     NewMixView, NewMixDetailView,
     NewMixCreateViewV2, NewMixUpdateViewV2,
-    NewExpenseView, NewExpenseDetailView,
+    NewExpenseView, NewExpenseDetailView, MonthlyExpenseDeleteView,
     AccountsDepartmentView, AccountsDepartmentDetailView,
 )
  
@@ -37,7 +37,8 @@ app_name = 'mixapp'
 # Create router and register viewsets
 router = DefaultRouter()
 router.register(r'mixes', MixViewSet, basename='mix')
-router.register(r'expenses', ExpenseViewSet, basename='expense')  # ✅ ADD THIS
+# [COMMENTED OUT - DUPLICATE API] Replaced by NewExpenseView (/mix/expenses/) & NewExpenseDetailView (/mix/expenses/<expense_id>/)
+# router.register(r'expenses', ExpenseViewSet, basename='expense')  # ✅ ADD THIS
 
 urlpatterns = [
     # ===== NEW API ENDPOINTS =====
@@ -49,6 +50,7 @@ urlpatterns = [
 
     # ===== NEW EXPENSE API (no frequency field) =====
     path('expenses/', NewExpenseView.as_view(), name='new-expense-list-create'),
+    path('expenses/monthly/', MonthlyExpenseDeleteView.as_view(), name='monthly-expense-delete'),
     path('expenses/<int:expense_id>/', NewExpenseDetailView.as_view(), name='new-expense-detail'),
 
     # ===== ACCOUNTS DEPARTMENT =====
@@ -65,53 +67,62 @@ urlpatterns = [
     path('inventory/<int:user_product_id>/', UserProductDetailView.as_view(), name='user-product-detail'),
  
     # Mix Creation Check
-    path('mixes/check/', CheckMixCreationView.as_view(), name='check-mix-creation'),
+    # [COMMENTED OUT - OLD/UNUSED API] GET /mix/mixes/check/
+    # path('mixes/check/', CheckMixCreationView.as_view(), name='check-mix-creation'),
  
     # Mixes
     path('mixes/', MixListCreateView.as_view(), name='mix-list-create'),
     path('mixes/<int:mix_id>/', MixDetailView.as_view(), name='mix-detail'),
-    path('mixes/<int:mix_id>/add-product/', MixAddProductView.as_view(), name='mix-add-product'),
-    path('mixes/<int:mix_id>/products/<int:mix_product_id>/', MixRemoveProductView.as_view(), name='mix-remove-product'),
+    # [COMMENTED OUT - OLD/UNUSED API] POST /mix/mixes/<mix_id>/add-product/ & DELETE /mix/mixes/<mix_id>/products/<mix_product_id>/
+    # path('mixes/<int:mix_id>/add-product/', MixAddProductView.as_view(), name='mix-add-product'),
+    # path('mixes/<int:mix_id>/products/<int:mix_product_id>/', MixRemoveProductView.as_view(), name='mix-remove-product'),
  
     # Mix Statistics
     path('mixes/stats/', MixStatsView.as_view(), name='mix-stats'),
  
     # Product Reviews
     path('shop-products/<int:product_id>/reviews/', ProductReviewListView.as_view(), name='product-reviews'),
-    path('my-reviews/', UserReviewsView.as_view(), name='user-reviews'),
-    path("mixes/<int:mix_id>/generate-pdf/", MixGeneratePDFView.as_view()),
+    # [COMMENTED OUT - OLD/UNUSED API] GET /mix/my-reviews/, POST /mix/mixes/<mix_id>/generate-pdf/, PATCH /mix/mixes/<mix_id>/set-charge/
+    # path('my-reviews/', UserReviewsView.as_view(), name='user-reviews'),
+    # path("mixes/<int:mix_id>/generate-pdf/", MixGeneratePDFView.as_view()),
 
-    path('mixes/<int:mix_id>/set-charge/', MixSetChargedAmountView.as_view(), name='mix-set-charge'),
+    # path('mixes/<int:mix_id>/set-charge/', MixSetChargedAmountView.as_view(), name='mix-set-charge'),
 
     # ✅ Include router URLs
     path('', include(router.urls)),
     path('scan-barcode/', ScanBarcodeView.as_view(), name='scan-barcode'),
     path('manual-product-entry/', ManualProductEntryView.as_view(), name='manual-product-entry'),
     path('update-scanned-product/<int:product_id>/', UpdateScannedProductView.as_view(), name='update-scanned-product'),  
-    path('scan-history/', ProductScanHistoryView.as_view(), name='scan-history'),  # ✅ ADD THIS
+    # [COMMENTED OUT - OLD/UNUSED API] GET /mix/scan-history/
+    # path('scan-history/', ProductScanHistoryView.as_view(), name='scan-history'),  # ✅ ADD THIS
 
 
 
     # Cart APIs
-    path('cart/add/', AddToCartView.as_view(), name='add-to-cart'),
-    path('cart/', ViewCartView.as_view(), name='view-cart'),
-    path('cart/<int:cart_item_id>/', RemoveFromCartView.as_view(), name='remove-from-cart'),
-    path('cart/<int:cart_item_id>/update/', UpdateCartItemView.as_view(), name='update-cart'),
+    # [COMMENTED OUT - UNUSED API] /mix/cart/add/, /mix/cart/, /mix/cart/<cart_item_id>/, /mix/cart/<cart_item_id>/update/
+    # path('cart/add/', AddToCartView.as_view(), name='add-to-cart'),
+    # path('cart/', ViewCartView.as_view(), name='view-cart'),
+    # path('cart/<int:cart_item_id>/', RemoveFromCartView.as_view(), name='remove-from-cart'),
+    # path('cart/<int:cart_item_id>/update/', UpdateCartItemView.as_view(), name='update-cart'),
 
 
     #=======================================================
     # ✅ NEW: Retailer products (for purchasing)
-    path('retailer-products/', RetailerProductsListView.as_view(), name='retailer-products-list'),
+    # [COMMENTED OUT - DUPLICATE/UNUSED API] GET /mix/retailer-products/
+    # path('retailer-products/', RetailerProductsListView.as_view(), name='retailer-products-list'),
     
     # ✅ NEW: User inventory (scanned + manual)
-    path('user-inventory/', UserInventoryProductsView.as_view(), name='user-inventory'),
+    # [COMMENTED OUT - DUPLICATE/UNUSED API] GET /mix/user-inventory/ (replaced by /mix/inventory/)
+    # path('user-inventory/', UserInventoryProductsView.as_view(), name='user-inventory'),
 
     #===========================================================
-    path('financial-overview/', FinancialOverviewView.as_view(), name='financial-overview'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] GET /mix/financial-overview/ (replaced by /mix/earning-overview/ & /mix/accounts_department/)
+    # path('financial-overview/', FinancialOverviewView.as_view(), name='financial-overview'),
     path('earning-overview/', EarningOverviewView.as_view(), name='earning-overview'),  # ✅ ADD THIS
 
     #==========================================================
-    path('overview/', AccountsDashboardOverviewView.as_view(), name='dashboard-overview'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] GET /mix/overview/ (replaced by /mix/accounts_department/)
+    # path('overview/', AccountsDashboardOverviewView.as_view(), name='dashboard-overview'),
 ]
 
 

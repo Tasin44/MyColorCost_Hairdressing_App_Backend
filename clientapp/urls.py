@@ -19,7 +19,8 @@ urlpatterns = [
     path('<int:client_id>/images/<int:image_id>/', ClientImageDeleteView.as_view(), name='client-image-delete'),
     
     # Statistics
-    path('stats/', ClientStatsView.as_view(), name='client-stats'),
+    # [COMMENTED OUT - UNUSED API] GET /client/stats/
+    # path('stats/', ClientStatsView.as_view(), name='client-stats'),
 ]
 
 

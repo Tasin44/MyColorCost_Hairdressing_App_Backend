@@ -245,12 +245,7 @@ class NewMixCreateSerializer(serializers.Serializer):
         total_bowls_cost = bowl_totals['t_cost'] or Decimal('0.00')
         total_charged_amount = bowl_totals['t_charged'] or Decimal('0.00')
         
-        # Add service fee if available
-        service_fee = Decimal('0.00')
-        if mix.service_type_fk and mix.service_type_fk.service_fee:
-            service_fee = mix.service_type_fk.service_fee
-            
-        mix.total_cost = total_bowls_cost + service_fee
+        mix.total_cost = total_bowls_cost
         mix.charged_amount = total_charged_amount
         
         if mix.charged_amount is not None:
@@ -600,12 +595,7 @@ class NewMixCreateSerializerV2(serializers.Serializer):
         bowl_totals = Bowl.objects.filter(mix=mix).aggregate(t_cost=_Sum('total_cost'))
         total_bowls_cost = bowl_totals['t_cost'] or Decimal('0.00')
 
-        # Add service fee if available
-        service_fee = Decimal('0.00')
-        if mix.service_type_fk and mix.service_type_fk.service_fee:
-            service_fee = mix.service_type_fk.service_fee
-
-        mix.total_cost = total_bowls_cost + service_fee
+        mix.total_cost = total_bowls_cost
         mix.profit = (charged_amount - mix.total_cost) if charged_amount is not None else Decimal('0.00')
         mix.save(update_fields=['total_cost', 'profit', 'updated_at'])
 
@@ -748,11 +738,7 @@ class NewMixUpdateSerializerV2(serializers.Serializer):
         bowl_totals = Bowl.objects.filter(mix=instance).aggregate(t_cost=_Sum('total_cost'))
         total_bowls_cost = bowl_totals['t_cost'] or Decimal('0.00')
 
-        service_fee = Decimal('0.00')
-        if instance.service_type_fk and instance.service_type_fk.service_fee:
-            service_fee = instance.service_type_fk.service_fee
-
-        instance.total_cost = total_bowls_cost + service_fee
+        instance.total_cost = total_bowls_cost
         instance.profit = (instance.charged_amount - instance.total_cost) if instance.charged_amount is not None else Decimal('0.00')
         instance.save(update_fields=['client', 'service_type', 'service_type_fk', 'charged_amount', 'created_date', 'total_cost', 'profit', 'updated_at'])
 

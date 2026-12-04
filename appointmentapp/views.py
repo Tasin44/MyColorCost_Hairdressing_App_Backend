@@ -62,6 +62,7 @@ class StandardResponseMixin:
                 break
         return self.error_response(message, status_code=status_code, data=errors)
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET/POST /appointment/working-hours/setup/ (replaced by /appointment/working-hours/setup/new/)
 class WorkingHoursSetupView(StandardResponseMixin, APIView):
     """
     Set working hours for user (ONE TIME ONLY).
@@ -136,6 +137,7 @@ class WorkingHoursSetupView(StandardResponseMixin, APIView):
             )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN appointmentapp/urls.py] GET/POST /appointment/generate-url/
 class AppointmentURLGenerateView(StandardResponseMixin, APIView):
     """
     Generate unique appointment booking URL (ONE TIME ONLY).
@@ -220,6 +222,7 @@ class AppointmentURLGenerateView(StandardResponseMixin, APIView):
             )
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/available-slots/ (replaced by /appointment/available-slots/new/)
 class AvailableTimeSlotsView(StandardResponseMixin, APIView):
     """
     Get available time slots for a specific date.
@@ -354,6 +357,7 @@ class AvailableTimeSlotsView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] POST /appointment/create/ (replaced by /appointment/create/new/)
 class AppointmentCreateView(StandardResponseMixin, APIView):
     """
     Create manual appointment (by owner/staff).
@@ -576,6 +580,7 @@ class AppointmentCreateView(StandardResponseMixin, APIView):
 #                 f"Error: {str(e)}",
 #                 status_code=500
 #             )
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET/POST /appointment/book/<token>/data/ (replaced by /appointment/book/<token>/new/data/)
 class AppointmentSelfBookingView(StandardResponseMixin, APIView):
     permission_classes = [AllowAny]
     
@@ -962,6 +967,7 @@ class AppointmentListView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/today/ (replaced by /appointment/list/?today=true)
 class TodayAppointmentsView(StandardResponseMixin, APIView):
     """
     Get today's appointments for home page display.
@@ -1041,6 +1047,7 @@ class TodayAppointmentsView(StandardResponseMixin, APIView):
         
 #I want to take help from the below method if possible improve logically
 '''
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/today/ (replaced by /appointment/list/?today=true)
 class TodayAppointmentsView(StandardResponseMixin, APIView):
     """
     Get today's appointments for home page dashboard.
@@ -1102,6 +1109,7 @@ class TodayAppointmentsView(StandardResponseMixin, APIView):
 
 '''
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET/PATCH/DELETE /appointment/<appointment_id>/ (replaced by /appointment/create/new/<id>/ & /cancel/)
 class AppointmentDetailView(StandardResponseMixin, APIView):
     """
     Get, update, or delete specific appointment.
@@ -1233,6 +1241,7 @@ class AppointmentDetailView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/stats/ (replaced by /appointment/dashboard/stats/)
 class AppointmentStatsView(StandardResponseMixin, APIView):
     """
     Get appointment statistics for dashboard.
@@ -1308,6 +1317,7 @@ class AppointmentStatsView(StandardResponseMixin, APIView):
       )
 #I want to take logical help from the below method if possible to make it more better
 '''
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/stats/ (replaced by /appointment/dashboard/stats/)
 class AppointmentStatsView(StandardResponseMixin, APIView):
     """
     Get appointment statistics for dashboard.
@@ -1368,6 +1378,7 @@ class AppointmentStatsView(StandardResponseMixin, APIView):
 '''
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN appointmentapp/urls.py] POST /appointment/cleanup-slots/
 class CleanupOldSlotsView(StandardResponseMixin, APIView):
     """
     Cleanup old time slot bookings (admin/cron job).
@@ -1509,6 +1520,7 @@ class DashboardStatsView(StandardResponseMixin, APIView):
 
 # ...existing code...
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] GET /appointment/book/<token>/ (replaced by /appointment/book/<token>/new/)
 class BookingPageView(APIView):
     """
     Render HTML booking page for clients (no auth required).

@@ -357,6 +357,7 @@ class ProfileUpdateView(APIView):
         return Response(serializer.errors, status=400)
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] DELETE /auth/profile/delete/
 class DeleteUserView(StandardResponseMixin, APIView):
     permission_classes = [IsAuthenticated]
 
@@ -434,6 +435,7 @@ class MeView(APIView):
 #         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] GET/POST /auth/sub-users/
 class SubUserListCreateView(StandardResponseMixin, APIView):
     """
     List all staff members or create new staff.
@@ -522,6 +524,7 @@ class SubUserListCreateView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN authapp/urls.py] GET/PATCH/DELETE /auth/sub-users/<uuid:sub_user_id>/
 class SubUserDetailView(StandardResponseMixin, APIView):
     """
     Retrieve, update, or delete a specific staff member.

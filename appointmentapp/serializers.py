@@ -100,6 +100,7 @@ My Colour Cost Dashboard
         [owner_email],
         fail_silently=True
     )
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] Used by /appointment/working-hours/setup/
 class WorkingHoursSerializer(serializers.ModelSerializer):
     """
     Serializer for setting working hours (one-time setup).
@@ -222,6 +223,7 @@ class ServiceTypeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Service name is required")
         return value.strip()
 
+# [OLD/UNUSED API - COMMENTED OUT IN appointmentapp/urls.py] Used by /appointment/generate-url/
 class AppointmentURLCreateSerializer(serializers.Serializer):
     """
     Serializer for creating appointment URL (one-time setup).
@@ -291,6 +293,7 @@ class AppointmentURLCreateSerializer(serializers.Serializer):
         }
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN appointmentapp/urls.py] Used by /appointment/generate-url/
 class AppointmentURLSerializer(serializers.ModelSerializer):
     """Serializer for retrieving appointment URL"""
     services = ServiceTypeSerializer(source='user.service_types', many=True, read_only=True)
@@ -317,6 +320,7 @@ class TimeSlotAvailabilitySerializer(serializers.Serializer):
         return value
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] Used by POST /appointment/create/
 class AppointmentCreateSerializer(serializers.ModelSerializer):
     """
     Serializer for creating manual appointments (by owner/staff).
@@ -472,6 +476,7 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
         return appointment
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] Used by /appointment/book/<token>/data/
 class AppointmentSelfBookingSerializer(serializers.ModelSerializer):
     """
     Serializer for client self-booking via URL.
@@ -815,6 +820,7 @@ class AppointmentDetailSerializer(serializers.ModelSerializer):
     def get_service_display(self, obj):
         return obj.get_service_display()
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN appointmentapp/urls.py] Used by PATCH /appointment/<appointment_id>/
 class AppointmentUpdateSerializer(serializers.ModelSerializer):
     """Serializer for updating appointment status"""
     

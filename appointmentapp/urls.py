@@ -32,38 +32,34 @@ urlpatterns = [
     # ==================== SETUP ENDPOINTS ====================
     
     # Set working hours (one-time setup)
-    # POST /appointment/working-hours/setup/
-    # GET /appointment/working-hours/setup/
-    path('working-hours/setup/', WorkingHoursSetupView.as_view(), name='working-hours-setup'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by /appointment/working-hours/setup/new/
+    # path('working-hours/setup/', WorkingHoursSetupView.as_view(), name='working-hours-setup'),
     
     # Generate appointment URL for client booking (one-time)
-    # POST /appointment/generate-url/
-    # GET /appointment/generate-url/
-    path('generate-url/', AppointmentURLGenerateView.as_view(), name='generate-url'),
+    # [COMMENTED OUT - OLD/UNUSED API] /appointment/generate-url/
+    # path('generate-url/', AppointmentURLGenerateView.as_view(), name='generate-url'),
     
     # ==================== AVAILABILITY ====================
     
     # Get available time slots for a date
-    # GET /appointment/available-slots/?date=2024-12-25
-    # Optional: &user_id=xxx (for client self-booking)
-    path('available-slots/', AvailableTimeSlotsView.as_view(), name='available-slots'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by /appointment/available-slots/new/
+    # path('available-slots/', AvailableTimeSlotsView.as_view(), name='available-slots'),
     
     # ==================== MANUAL APPOINTMENT CREATION ====================
     
     # Create appointment manually (by owner/staff)
-    # POST /appointment/create/
-    path('create/', AppointmentCreateView.as_view(), name='create'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by /appointment/create/new/
+    # path('create/', AppointmentCreateView.as_view(), name='create'),
     
     # ==================== CLIENT SELF-BOOKING ====================
 
     # 1. HTML Booking Page (must come FIRST)
-    path('book/<str:token>/', BookingPageView.as_view(), name='booking-page'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by /appointment/book/<token>/new/
+    # path('book/<str:token>/', BookingPageView.as_view(), name='booking-page'),
 
     # Client self-booking endpoint (no auth required)
-    # GET /appointment/book/{token}/ - Get booking page info
-    # POST /appointment/book/{token}/ - Create appointment
-    #path('book/<str:token>/', AppointmentSelfBookingView.as_view(), name='self-booking'),
-    path('book/<str:token>/data/', AppointmentSelfBookingView.as_view(), name='booking-data'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by /appointment/book/<token>/new/data/
+    # path('book/<str:token>/data/', AppointmentSelfBookingView.as_view(), name='booking-data'),
     # ==================== APPOINTMENT MANAGEMENT ====================
     
     # List appointments with filtering
@@ -72,32 +68,25 @@ urlpatterns = [
     path('list/', AppointmentListView.as_view(), name='list'),
     
     # Get today's appointments (for home page)
-    # GET /appointment/today/
-    path('today/', TodayAppointmentsView.as_view(), name='today'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by GET /appointment/list/?today=true
+    # path('today/', TodayAppointmentsView.as_view(), name='today'),
     
-    # Get appointment details
-    # GET /appointment/{appointment_id}/
-    path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='detail'),
-    
-    # Update appointment (status, notes)
-    # PATCH /appointment/{appointment_id}/
-    path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='update'),
-    
-    # Cancel/delete appointment
-    # DELETE /appointment/{appointment_id}/
-    path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='delete'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] GET/PATCH/DELETE /appointment/<appointment_id>/ (replaced by /appointment/create/new/<id>/ & /cancel/)
+    # path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='detail'),
+    # path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='update'),
+    # path('<int:appointment_id>/', AppointmentDetailView.as_view(), name='delete'),
     
     # ==================== STATISTICS ====================
     
     # Get appointment statistics
-    # GET /appointment/stats/
-    path('stats/', AppointmentStatsView.as_view(), name='stats'),
+    # [COMMENTED OUT - OLD/DUPLICATE API] Replaced by GET /appointment/dashboard/stats/
+    # path('stats/', AppointmentStatsView.as_view(), name='stats'),
     
     # ==================== ADMIN/MAINTENANCE ====================
     
     # Cleanup old time slot bookings (cron job)
-    # POST /appointment/cleanup-slots/
-    path('cleanup-slots/', CleanupOldSlotsView.as_view(), name='cleanup-slots'),
+    # [COMMENTED OUT - UNUSED API] POST /appointment/cleanup-slots/
+    # path('cleanup-slots/', CleanupOldSlotsView.as_view(), name='cleanup-slots'),
 
     path('dashboard/stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
 

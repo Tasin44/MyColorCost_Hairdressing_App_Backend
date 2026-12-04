@@ -20,7 +20,8 @@ urlpatterns = [
 
     # User profile
     path('profile/update/', ProfileUpdateView.as_view(), name='profile-update'),
-    path('profile/delete/', DeleteUserView.as_view(), name='delete-user'),
+    # [COMMENTED OUT - UNUSED API] DELETE /auth/profile/delete/
+    # path('profile/delete/', DeleteUserView.as_view(), name='delete-user'),
     path('me/', MeView.as_view(), name='me'),
 
     # Account type setup
@@ -28,8 +29,9 @@ urlpatterns = [
 
     # Sub-user management
     path('team/setup/', TeamSetupView.as_view(), name='team-setup'),
-    path('sub-users/', SubUserListCreateView.as_view(), name='sub-user-list-create'),
-    path('sub-users/<uuid:sub_user_id>/', SubUserDetailView.as_view(), name='sub-user-detail'),
+    # [COMMENTED OUT - UNUSED API] GET/POST /auth/sub-users/ & GET/PATCH/DELETE /auth/sub-users/<uuid:sub_user_id>/
+    # path('sub-users/', SubUserListCreateView.as_view(), name='sub-user-list-create'),
+    # path('sub-users/<uuid:sub_user_id>/', SubUserDetailView.as_view(), name='sub-user-detail'),
 ]
 
 

@@ -246,6 +246,7 @@ class CreateUserProductSerializer(serializers.ModelSerializer):
         return user_product
  
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] Used by /mix/cart/ endpoints
 class ShoppingCartSerializer(serializers.ModelSerializer):
     shop_product = ShopProductDetailSerializer(read_only=True)
     shop_product_id = serializers.IntegerField(write_only=True)
@@ -419,6 +420,7 @@ class MixProductInputSerializer(serializers.Serializer):
 # ...existing code...
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] Used by POST /mix/mixes/<mix_id>/add-product/
 class AddProductToMixSerializer(serializers.Serializer):
     """Serializer for adding a product to a mix"""
     user_product_id = serializers.IntegerField()
@@ -878,6 +880,7 @@ class MixStatsSerializer(serializers.Serializer):
 class AssignClientSerializer(serializers.Serializer):
     client_id = serializers.IntegerField()
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] Used by PATCH /mix/mixes/<mix_id>/set-charge/
 class SetChargedAmountSerializer(serializers.Serializer):
     charged_amount = serializers.DecimalField(
         max_digits=10,
@@ -988,6 +991,7 @@ class UpdateScannedProductSerializer(serializers.Serializer):
 from rest_framework import serializers
 from .models import Expense
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] Used by ExpenseViewSet (replaced by NewExpenseSerializer)
 class ExpenseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Expense
@@ -1006,6 +1010,7 @@ from decimal import Decimal
 from .models import Mix, ShoppingCart
 from paymentapp.models import Payment
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] Used by GET /mix/financial-overview/
 class MonthlyOverviewSerializer(serializers.Serializer):
     month = serializers.CharField()
     year = serializers.IntegerField()
@@ -1281,6 +1286,7 @@ def get_multiple_months_overview(user, months=12):
     return overview_data
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] Used by GET /mix/financial-overview/
 class FinancialOverviewSerializer(serializers.Serializer):
     overview = MonthlyOverviewSerializer(many=True, read_only=True)
     period = serializers.CharField(read_only=True)
@@ -1378,6 +1384,7 @@ class Accountsdepartment(serializers.Serializer):
         return None
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] Used by GET /mix/overview/
 class MonthlyBreakdownSerializer(serializers.Serializer):
     """Month by month breakdown for yearly filter"""
     month = serializers.IntegerField()

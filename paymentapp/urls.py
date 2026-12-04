@@ -18,5 +18,6 @@ urlpatterns = [
     # path('sales/monthly/', RetailerMonthlySalesView.as_view(), name='retailer-monthly-sales'),
     path("retailer/sales/chart/", RetailerMonthlySalesChartView.as_view()),
 
-    path('my-orders/', MyOrdersView.as_view(), name='my-orders'),
+    # [COMMENTED OUT - UNUSED API] GET /payment/my-orders/
+    # path('my-orders/', MyOrdersView.as_view(), name='my-orders'),
 ]

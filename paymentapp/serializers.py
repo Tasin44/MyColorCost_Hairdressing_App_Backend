@@ -58,6 +58,7 @@ class SalesChartSerializer(serializers.Serializer):
     orders = serializers.ListField(child=serializers.IntegerField())
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN paymentapp/urls.py] Used by GET /payment/my-orders/
 class UserOrderSerializer(serializers.ModelSerializer):
     retailer_name = serializers.CharField(source='retailer.business_name', read_only=True)
 

@@ -35,7 +35,8 @@ urlpatterns = [
     path('missing-products/', MissingProductRequestView.as_view(), name='missing-product-request'),
     
     # ✅ Delivery Addresses (Customer Side)
-    path('delivery-addresses/', DeliveryAddressListCreateView.as_view(), name='delivery-addresses'),
+    # [COMMENTED OUT - UNUSED API] GET/POST /retailer/delivery-addresses/
+    # path('delivery-addresses/', DeliveryAddressListCreateView.as_view(), name='delivery-addresses'),
 
      # ✅ Stripe Connect Onboarding (NEW)
     path('stripe/onboard/', RetailerStripeOnboardView.as_view(), name='stripe-onboard'),
@@ -44,7 +45,8 @@ urlpatterns = [
     path('stripe/status/', RetailerStripeStatusView.as_view(), name='stripe-status'),  # NEW
     
     # ✅ Optional: Dashboard view
-    path('dashboard/', retailer_dashboard_view, name='dashboard-view'),  # NEW
+    # [COMMENTED OUT - DUPLICATE API] Duplicate of RetailerDashboardView at /retailer/dashboard/
+    # path('dashboard/', retailer_dashboard_view, name='dashboard-view'),  # NEW
 
 
 

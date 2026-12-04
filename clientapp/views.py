@@ -518,6 +518,7 @@ class ClientImageDeleteView(StandardResponseMixin, APIView):
             )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN clientapp/urls.py] GET /client/stats/
 class ClientStatsView(StandardResponseMixin, APIView):
     """
     Get client statistics for dashboard.

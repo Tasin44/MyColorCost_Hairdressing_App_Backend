@@ -594,6 +594,7 @@ class ProductReviewListView(StandardResponseMixin, APIView):
         )
  
  
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] GET /mix/my-reviews/
 class UserReviewsView(StandardResponseMixin, APIView):
     """
     Get all reviews by the current user.
@@ -623,6 +624,7 @@ class UserReviewsView(StandardResponseMixin, APIView):
 #                                                                   MIX MANAGEMENT
 # ========================================================================================================================================================
  
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] GET /mix/mixes/check/
 class CheckMixCreationView(StandardResponseMixin, APIView):
     """
     Check if user can create a mix.
@@ -985,6 +987,7 @@ class MixDetailView(StandardResponseMixin, APIView):
         )
  
  
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] POST /mix/mixes/<mix_id>/add-product/
 class MixAddProductView(StandardResponseMixin, APIView):
     """
     Add a product to an existing mix.
@@ -1102,6 +1105,7 @@ class MixAddProductView(StandardResponseMixin, APIView):
         )
  
  
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] DELETE /mix/mixes/<mix_id>/products/<mix_product_id>/
 class MixRemoveProductView(StandardResponseMixin, APIView):
     """
     Remove a product from a mix.
@@ -1346,6 +1350,7 @@ class MixViewSet(ModelViewSet):
     
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] POST /mix/mixes/<mix_id>/generate-pdf/
 class MixGeneratePDFView(StandardResponseMixin, APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1365,6 +1370,7 @@ class MixGeneratePDFView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] PATCH /mix/mixes/<mix_id>/set-charge/
 class MixSetChargedAmountView(StandardResponseMixin, APIView):
     """Set charged amount for a mix and calculate profit"""
     permission_classes = [IsAuthenticated]
@@ -1998,6 +2004,7 @@ class UpdateScannedProductView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] GET /mix/scan-history/
 class ProductScanHistoryView(StandardResponseMixin, APIView):
     """
     Get scan history for products
@@ -2084,6 +2091,7 @@ class ProductScanHistoryView(StandardResponseMixin, APIView):
 #cart related view
 # Add this view to mixapp/views.py
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] POST /mix/cart/add/
 class AddToCartView(StandardResponseMixin, APIView):
     """Add product to shopping cart"""
     permission_classes = [IsAuthenticated]
@@ -2138,6 +2146,7 @@ class AddToCartView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] GET /mix/cart/
 class ViewCartView(StandardResponseMixin, APIView):
     """View shopping cart"""
     permission_classes = [IsAuthenticated]
@@ -2191,6 +2200,7 @@ class ViewCartView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] DELETE /mix/cart/<cart_item_id>/
 class RemoveFromCartView(StandardResponseMixin, APIView):
     """Remove product from cart"""
     permission_classes = [IsAuthenticated]
@@ -2213,6 +2223,7 @@ class RemoveFromCartView(StandardResponseMixin, APIView):
             return self.error_response("Cart item not found", status_code=404)
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN mixapp/urls.py] PATCH /mix/cart/<cart_item_id>/update/
 class UpdateCartItemView(StandardResponseMixin, APIView):
     """Update cart item quantity"""
     permission_classes = [IsAuthenticated]
@@ -2263,6 +2274,7 @@ from rest_framework.response import Response
 from .models import Expense
 from .serializers import ExpenseSerializer
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] Duplicate of NewExpenseView (/mix/expenses/)
 class ExpenseViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -2279,6 +2291,7 @@ class ExpenseViewSet(viewsets.ModelViewSet):
 
 #======================================================
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] GET /mix/retailer-products/
 class RetailerProductsListView(StandardResponseMixin, APIView):
     """
     GET: All products uploaded by retailers (for purchasing)
@@ -2327,6 +2340,7 @@ class RetailerProductsListView(StandardResponseMixin, APIView):
         )
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] GET /mix/user-inventory/ (replaced by /mix/inventory/)
 class UserInventoryProductsView(StandardResponseMixin, APIView):
     """
     GET: User's own inventory (scanned + manual entry products)
@@ -2386,6 +2400,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from .serializers import FinancialOverviewSerializer
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] GET /mix/financial-overview/ (replaced by /mix/earning-overview/ & /mix/accounts_department/)
 class FinancialOverviewView(APIView):
     permission_classes = [IsAuthenticated]
     
@@ -2590,6 +2605,7 @@ class StandardResponseMixin:
         return Response(response, status=status_code)
 
 
+# [OLD/DUPLICATE API - COMMENTED OUT IN mixapp/urls.py] GET /mix/overview/ (replaced by /mix/accounts_department/)
 class AccountsDashboardOverviewView(StandardResponseMixin, APIView):
     """
     Dashboard overview for owner and self_employed roles only.

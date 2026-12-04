@@ -1122,6 +1122,7 @@ from rest_framework.permissions import IsAuthenticated
 from .models import RetailerOrder
 from .serializers import UserOrderSerializer
 
+# [OLD/UNUSED API - COMMENTED OUT IN paymentapp/urls.py] GET /payment/my-orders/
 class MyOrdersView(ListAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = UserOrderSerializer

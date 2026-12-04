@@ -319,6 +319,7 @@ class ClientCreateUpdateSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
+# [OLD/UNUSED API - COMMENTED OUT IN clientapp/urls.py] Used by GET /client/stats/
 class ClientStatsSerializer(serializers.Serializer):
     """
     Serializer for client statistics dashboard.
