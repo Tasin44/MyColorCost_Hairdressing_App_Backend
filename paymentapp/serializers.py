@@ -8,20 +8,25 @@ class RetailerOrderSerializer(serializers.ModelSerializer):
     """Serializer for retailer orders"""
     customer_name = serializers.CharField(source='payment.user.name', read_only=True)
     customer_email = serializers.CharField(source='payment.user.email', read_only=True)
+    allowed_next_statuses = serializers.SerializerMethodField()
     
     class Meta:
         model = RetailerOrder
         fields = [
             'id', 'product_name', 'quantity', 'unit_price', 'total_amount',
             'delivery_full_address', 'delivery_area', 'delivery_postal_code',
-            'delivery_phone', 'status', 'created_at', 'updated_at',
+            'delivery_phone', 'status', 'allowed_next_statuses',
+            'created_at', 'updated_at',
             'customer_name', 'customer_email'
         ]
         read_only_fields = [
             'id', 'product_name', 'quantity', 'unit_price', 'total_amount',
             'delivery_full_address', 'delivery_area', 'delivery_postal_code',
-            'delivery_phone', 'created_at', 'updated_at'
+            'delivery_phone', 'allowed_next_statuses', 'created_at', 'updated_at'
         ]
+
+    def get_allowed_next_statuses(self, obj):
+        return RetailerOrder.ALLOWED_STATUS_TRANSITIONS.get(obj.status, [])
 
 
 class RetailerPaymentSummarySerializer(serializers.ModelSerializer):

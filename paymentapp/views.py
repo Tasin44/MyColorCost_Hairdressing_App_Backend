@@ -30,6 +30,70 @@ class StandardResponseMixin:
         return Response(response, status=status_code)
 
 
+
+def _build_idempotency_key(request, user, products_data):
+    """
+    Client may send header `Idempotency-Key: <uuid>` (recommended).
+    Otherwise derive one from user + cart + address with a 30s window (guards double-taps).
+    """
+    import hashlib, json, time
+    header = (request.headers.get('Idempotency-Key') or '').strip()
+    if header:
+        return f"{user.id}:{header[:200]}"
+    fingerprint = json.dumps({
+        'p': sorted((int(p.get('shop_product_id', 0)), int(p.get('quantity', 0))) for p in products_data),
+        'a': [str(request.data.get(k) or '') for k in
+              ('address_label', 'full_address', 'area', 'postal_code', 'phone_number')],
+    }, sort_keys=True)
+    digest = hashlib.sha256(fingerprint.encode()).hexdigest()[:32]
+    return f"{user.id}:auto:{digest}:{int(time.time() // 30)}"
+
+
+def _replay_checkout(view, existing):
+    """
+    Return the response of an earlier identical request.
+    Returns None when the old attempt is dead (failed/expired) so a fresh checkout may proceed.
+    """
+    if existing.status == 'completed':
+        return view.error_response("This payment was already completed.", status_code=409,
+                                   data={'payment_id': existing.id})
+    if existing.status == 'failed' or not existing.checkout_session_id:
+        existing.idempotency_key = None
+        existing.save(update_fields=['idempotency_key'])
+        return None
+    try:
+        session = stripe.checkout.Session.retrieve(existing.checkout_session_id)
+    except stripe.error.StripeError:
+        return None
+    if session.status != 'open':
+        existing.idempotency_key = None
+        existing.save(update_fields=['idempotency_key'])
+        return None
+
+    products, subtotal = [], Decimal('0.00')
+    for r in (existing.checkout_plan or {}).get('retailers', []):
+        for p in r['products']:
+            subtotal += Decimal(p['total'])
+            products.append({'id': p['product_id'], 'name': p['name'], 'quantity': p['quantity'],
+                             'price': p['price'], 'subtotal': p['total']})
+    addr = existing.delivery_address
+    return view.success_response(
+        data={
+            'checkout_url': session.url,
+            'session_id': session.id,
+            'payment_id': existing.id,
+            'idempotent_replay': True,
+            'products': products,
+            'delivery_address': {'id': getattr(addr, 'id', None),
+                                 'address_label': getattr(addr, 'address_label', None),
+                                 'full_address': getattr(addr, 'full_address', None)},
+            'summary': {'subtotal': str(subtotal), 'delivery_charge': str(existing.delivery_charge),
+                        'total': str(existing.total_amount)},
+        },
+        message="Checkout session already created (duplicate request ignored)",
+        status_code=200,
+    )
+
 # REPLACE CreateCheckoutSessionView with this
 
 class CreateCheckoutSessionView(StandardResponseMixin, APIView):
@@ -55,6 +119,14 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
         products_data = request.data.get('products', [])
         if not products_data:
             return self.error_response("Products list is required", status_code=400)
+
+        # ✅ Idempotency: same key => same checkout (no duplicate payment / Stripe session / address)
+        idem_key = _build_idempotency_key(request, user, products_data)
+        existing = Payment.objects.filter(idempotency_key=idem_key).first()
+        if existing:
+            replay = _replay_checkout(self, existing)
+            if replay is not None:
+                return replay
         
         # Step 1: Create/Get delivery address
         from retailerapp.models import CustomerDeliveryAddress
@@ -233,7 +305,7 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
             vat_percent = product.vat if product.vat is not None else Decimal('0.00')
             vat_amount = base_unit_price * (vat_percent / Decimal('100'))
             unit_price = (base_unit_price + vat_amount).quantize(Decimal('0.01'))
-            # ✅ Apply Buy X Get Y Free promo if active
+            # ✅ Apply Buy X Get Y Free promo if active (Logic A: customer receives ordered quantity, price is reduced)
             if (product.promo_is_active
                     and product.promo_buy_quantity
                     and product.promo_free_quantity):
@@ -245,16 +317,14 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
                     promo_buy_qty=product.promo_buy_quantity,
                     promo_free_qty=product.promo_free_quantity
                 )
-                promo_label = f"Buy {product.promo_buy_quantity} Get {product.promo_free_quantity} Free"
-                # ✅ Calculate how many free items the customer receives
                 set_size = product.promo_buy_quantity + product.promo_free_quantity
                 complete_sets = floor(quantity / set_size)
-                # If quantity exactly meets promo_buy_quantity (e.g. buy 2 → get 1 free),
-                # treat it as 1 complete set so the free item is awarded.
-                if complete_sets == 0 and quantity >= product.promo_buy_quantity:
-                    complete_sets = 1
                 free_items = complete_sets * product.promo_free_quantity
-                total_received_quantity = quantity + free_items
+                promo_label = (
+                    f"Buy {product.promo_buy_quantity} Get {product.promo_free_quantity} Free"
+                    if free_items > 0 else None
+                )
+                total_received_quantity = quantity
             else:
                 product_total = unit_price * quantity
                 promo_label = None
@@ -301,18 +371,52 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
         final_total = total_amount + total_delivery
         platform_fee = (final_total * Decimal(str(settings.STRIPE_PLATFORM_FEE_PERCENT)) / Decimal('100')).quantize(Decimal('0.01'))
         
-        # Step 5: Create Payment record
-        from paymentapp.models import Payment
-        payment = Payment.objects.create(
-            user=user,
-            total_amount=final_total,
-            platform_fee=platform_fee,
-            delivery_charge=total_delivery,
-            delivery_address=delivery_address,
-            status='pending'
-            # ✅ payment_intent_id is NULL/blank initially
-        )
-        
+        # Step 5: Build the split/order plan (saved now, executed after payment succeeds)
+        fee_pct = Decimal(str(settings.STRIPE_PLATFORM_FEE_PERCENT))
+        plan = {'retailers': []}
+        for data in retailer_data.values():
+            r_subtotal = data['product_total'] + data['delivery_share']
+            r_fee = (r_subtotal * fee_pct / Decimal('100')).quantize(Decimal('0.01'))
+            plan['retailers'].append({
+                'retailer_id': data['retailer'].id,
+                'product_amount': str(data['product_total']),
+                'delivery_share': str(data['delivery_share']),
+                'platform_fee_share': str(r_fee),
+                'transfer_amount': str(r_subtotal - r_fee),
+                'products': [
+                    {
+                        'product_id': p['product_obj'].id,
+                        'name': p['name'],
+                        'quantity': p['quantity'],          # total received (paid + free)
+                        'price': str(p['price']),
+                        'total': str(p['total']),
+                    } for p in data['products']
+                ],
+            })
+
+        # Step 5b: Create Payment record (unique idempotency_key blocks duplicates)
+        from django.db import IntegrityError
+        try:
+            with transaction.atomic():
+                payment = Payment.objects.create(
+                    user=user,
+                    total_amount=final_total,
+                    platform_fee=platform_fee,
+                    delivery_charge=total_delivery,
+                    delivery_address=delivery_address,
+                    status='pending',
+                    idempotency_key=idem_key,
+                    checkout_plan=plan,
+                )
+        except IntegrityError:
+            # Parallel duplicate request won the race -> discard our address, replay theirs
+            delivery_address.delete()
+            existing = Payment.objects.filter(idempotency_key=idem_key).first()
+            replay = _replay_checkout(self, existing) if existing else None
+            if replay is not None:
+                return replay
+            return self.error_response("Duplicate request, please retry.", status_code=409)
+
         # Step 6: Create Stripe checkout session
         try:
             line_items = []
@@ -362,6 +466,7 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
                     'user_id': user.id,
                     'product_ids': ','.join(map(str, product_ids))  # ✅ NEW: Store product IDs
                 },
+                idempotency_key=f"checkout-session-payment-{payment.id}",
                 # ❌ REMOVE THIS - Checkout Session doesn't support application_fee_amount
                 # payment_intent_data={
                 #     'application_fee_amount': int(platform_fee * 100)
@@ -393,125 +498,12 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
 
 
             '''
-            # ✅ Save session ID (payment_intent_id is still NULL)
+            # ✅ Save session ID (payment_intent_id is still NULL until Stripe confirms payment)
             payment.checkout_session_id = session.id
-            payment.save()
+            payment.save(update_fields=['checkout_session_id', 'updated_at'])
 
-            # ✅ DEV ONLY: Decrease quantities immediately
-            # Remove this code when you deploy to production! (Webhooks will work then)
-            from django.db.models import F
-            # ✅ Build a map of product_id -> total quantity to deduct from stock
-            # (includes free items so stock reflects actual items dispatched)
-            stock_deduction_map = {}
-            for data in retailer_data.values():
-                for product_data in data['products']:
-                    pid = product_data['product_obj'].id
-                    stock_deduction_map[pid] = product_data['quantity']  # total received (paid + free)
-
-            for product_id, deduct_qty in stock_deduction_map.items():
-                ShopProduct.objects.filter(id=product_id).update(
-                    quantity=F('quantity') - deduct_qty
-                )
-
-            # Refresh and update stock status
-            products_to_update = ShopProduct.objects.filter(id__in=stock_deduction_map.keys())
-            for product in products_to_update:
-                if product.quantity <= 0:
-                    product.stock_status = 'out_of_stock'
-                elif product.quantity <= 10:
-                    product.stock_status = 'low_stock'
-                else:
-                    product.stock_status = 'in_stock'
-                product.save(update_fields=['stock_status'])
-            
-
-            #added here ========================================================
-
-            # ✅ NEW: Create RetailerOrder and PaymentRetailerSplit
-            for data in retailer_data.values():
-                retailer = data['retailer']
-                product_amount = data['product_total']
-                delivery_share = data['delivery_share']
-                subtotal = product_amount + delivery_share
-                
-                # Calculate platform fee
-                platform_fee_share = (subtotal * Decimal(str(settings.STRIPE_PLATFORM_FEE_PERCENT)) / Decimal('100')).quantize(Decimal('0.01'))
-                transfer_amount = subtotal - platform_fee_share
-                
-                transfer_id = None
-                transfer_status = 'pending'
-
-                try:
-                    # Create Stripe Transfer
-                    transfer = stripe.Transfer.create(
-                        amount=int(transfer_amount * 100),
-                        currency='gbp',
-                        destination=retailer.stripe_account_id,# ← in development This is a TEST account ID
-                        # transfer_group=payment.payment_intent_id,
-                        transfer_group=str(payment.id),  # payment_intent_id is NULL here, use payment.id
-                        metadata={
-                            'payment_id': payment.id,
-                            'retailer_id': retailer.id
-                        }
-                    )
-                    transfer_id = transfer.id
-                    transfer_status = 'completed'
-                    
-                except stripe.error.StripeError as e:
-                    # Log error but continue
-                    transfer_status = 'failed'
-                    print(f"Transfer failed for retailer {retailer.id}: {str(e)}")
-
-                    # Create PaymentRetailerSplit
-                    PaymentRetailerSplit.objects.create(
-                        payment=payment,
-                        retailer=retailer,
-                        product_amount=product_amount,
-                        delivery_share=delivery_share,
-                        platform_fee_share=platform_fee_share,
-                        total_transfer_amount=transfer_amount,
-                        # transfer_id=transfer.id,
-                        # transfer_status='completed'
-                        transfer_id=transfer_id,
-                        transfer_status=transfer_status
-                    )
-                    
-                    # ✅ Create RetailerOrder for each product
-                    for product_data in data['products']:
-                        RetailerOrder.objects.create(
-                            payment=payment,
-                            retailer=retailer,
-                            product=product_data['product_obj'],
-                            product_name=product_data['name'],
-                            quantity=product_data['quantity'],
-                            unit_price=product_data['price'],
-                            total_amount=product_data['total'],
-                            delivery_address_label=delivery_address.address_label,
-                            delivery_full_address=delivery_address.full_address,
-                            delivery_area=delivery_address.area,
-                            delivery_postal_code=delivery_address.postal_code,
-                            delivery_phone=delivery_address.phone_number,
-                            status='pending'
-                        )
-                    
-                    # ✅ Update retailer stats
-                    retailer.total_orders += len(data['products'])
-                    retailer.total_sales += subtotal
-                    retailer.total_pending += subtotal
-                    retailer.save(update_fields=['total_orders', 'total_sales', 'total_pending'])
-
-
-                except stripe.error.StripeError as e:
-                    # Log error
-                    PaymentRetailerSplit.objects.create(
-                        payment=payment,
-                        retailer=retailer,
-                        product_amount=product_amount,
-                        delivery_share=delivery_share,
-                        platform_fee_share=platform_fee_share,
-                        total_transfer_amount=transfer_amount,
-                        transfer_status='failed'
-                    )
+            # NOTE: stock deduction, RetailerOrder / PaymentRetailerSplit creation and Stripe
+            # transfers now happen ONLY after payment is confirmed -> see finalize_payment().
 
             return self.success_response(
                 data={
@@ -536,6 +528,7 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
         
         except stripe.error.StripeError as e:
             payment.status = 'failed'
+            payment.idempotency_key = None  # allow a clean retry
             payment.save()
             return self.error_response(str(e), status_code=500)
 # Add to paymentapp/views.py
@@ -544,10 +537,10 @@ class CreateCheckoutSessionView(StandardResponseMixin, APIView):
 
 @csrf_exempt
 def stripe_webhook(request):
-    """Handle Stripe webhook events"""
+    """Handle Stripe webhook events (safe to receive the same event many times)."""
     payload = request.body
     sig_header = request.META.get('HTTP_STRIPE_SIGNATURE')
-    
+
     try:
         event = stripe.Webhook.construct_event(
             payload, sig_header, settings.STRIPE_WEBHOOK_SECRET
@@ -556,321 +549,157 @@ def stripe_webhook(request):
         return HttpResponse(status=400)
     except stripe.error.SignatureVerificationError:
         return HttpResponse(status=400)
-    
-    # Handle payment success
-    if event['type'] == 'checkout.session.completed':
-        session = event['data']['object']
-        handle_successful_payment(session)
-    
+
+    try:
+        if event['type'] == 'checkout.session.completed':
+            session = event['data']['object']
+            if session.get('payment_status') == 'paid':
+                handle_successful_payment(session)
+        elif event['type'] == 'checkout.session.expired':
+            session = event['data']['object']
+            payment_id = (session.get('metadata') or {}).get('payment_id')
+            if payment_id:
+                Payment.objects.filter(id=payment_id, status='pending').update(
+                    status='failed', idempotency_key=None
+                )
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Stripe webhook processing failed")
+        # 500 => Stripe retries later. Safe because processing is idempotent.
+        return HttpResponse(status=500)
+
     return HttpResponse(status=200)
 
-'''
-@transaction.atomic
+
 def handle_successful_payment(session):
+    """Webhook entry point. Idempotent: duplicate events do nothing."""
     payment_id = session['metadata']['payment_id']
-    payment = Payment.objects.get(id=payment_id)
-    
-    # ✅ NOW set payment_intent_id (from Stripe's response)
-    payment.payment_intent_id = session['payment_intent']
-    payment.status = 'completed'
-    #payment.save()
-    payment.save(update_fields=['payment_intent_id', 'status'])
-    
-    # Get cart items grouped by retailer
-    cart_items = ShoppingCart.objects.filter(user=payment.user).select_related(
-        'shop_product__retailer'
-    )
-    
-    retailer_totals = {}
-    total_amount = Decimal('0.00')
-    
-    for item in cart_items:
-        retailer = item.shop_product.retailer
-        product_total = item.shop_product.market_price * item.quantity
-        
-        if retailer.id not in retailer_totals:
-            retailer_totals[retailer.id] = {
-                'retailer': retailer,
-                'product_amount': Decimal('0.00'),
-                'delivery_charge': retailer.delivery_charge
-            }
-        
-        retailer_totals[retailer.id]['product_amount'] += product_total
-        total_amount += product_total
-    
-    # Distribute delivery
-    total_delivery = sum(r['delivery_charge'] for r in retailer_totals.values())
-    if total_delivery > Decimal('5.00'):
-        for data in retailer_totals.values():
-            proportion = data['product_amount'] / total_amount
-            data['delivery_share'] = (total_delivery * proportion).quantize(Decimal('0.01'))
-    else:
-        for data in retailer_totals.values():
-            data['delivery_share'] = data['delivery_charge']
-    
-    # Transfer to each retailer
-    for data in retailer_totals.values():
-        retailer = data['retailer']
-        product_amount = data['product_amount']
-        delivery_share = data['delivery_share']
-        subtotal = product_amount + delivery_share
-        
-        # Calculate platform fee on this retailer's portion
-        platform_fee_share = (subtotal * Decimal(str(settings.STRIPE_PLATFORM_FEE_PERCENT)) / Decimal('100')).quantize(Decimal('0.01'))
-        transfer_amount = subtotal - platform_fee_share
-        
-        try:
-            ## ✅ Create Stripe Transfer (NOT in checkout, in webhook)
-            transfer = stripe.Transfer.create(
-                amount=int(transfer_amount * 100),
-                currency='gbp',
-                destination=retailer.stripe_account_id,
-                transfer_group=payment.payment_intent_id,
-                metadata={
-                    'payment_id': payment.id,
-                    'retailer_id': retailer.id
-                }
-            )
-            PaymentRetailerSplit.objects.create(
-                payment=payment,
-                retailer=retailer,
-                product_amount=product_amount,
-                delivery_share=delivery_share,
-                platform_fee_share=platform_fee_share,
-                total_transfer_amount=transfer_amount,
-                transfer_id=transfer.id,
-                transfer_status='completed'
-            )
-        
-        except stripe.error.StripeError as e:
-            # Log error but continue with other transfers
-            PaymentRetailerSplit.objects.create(
-                payment=payment,
-                retailer=retailer,
-                product_amount=product_amount,
-                delivery_share=delivery_share,
-                platform_fee_share=platform_fee_share,
-                total_transfer_amount=transfer_amount,
-                transfer_status='failed'
-            )
-    
-    # Clear cart
-    cart_items.delete()
-
-'''
+    return finalize_payment(payment_id, session.get('payment_intent'))
 
 
-@transaction.atomic
-def handle_successful_payment(session):
-    """Process successful payment and split to retailers"""
-    
-    payment_id = session['metadata']['payment_id']
-    product_ids = session['metadata'].get('product_ids', '').split(',')
-    payment = Payment.objects.get(id=payment_id)
-    
-    # ✅ NOW set payment_intent_id (from Stripe's response)
-    payment.payment_intent_id = session['payment_intent']
-    payment.status = 'completed'
-    #payment.save()
-    payment.save(update_fields=['payment_intent_id', 'status'])
-    
-    
-    #==================================
-        # ✅ Fetch products (replace cart query)
-    from mixapp.models import ShopProduct
+def finalize_payment(payment_id, payment_intent_id=None):
+    """
+    Called ONLY after Stripe confirms the payment (webhook or success page).
+
+    IDEMPOTENT: the status flip pending -> completed is an atomic conditional UPDATE,
+    so exactly one caller "claims" the payment. Any later/duplicate/concurrent call
+    returns False and does nothing (no double stock deduction / orders / transfers).
+
+    Does: create RetailerOrder + PaymentRetailerSplit from the plan saved at checkout
+    (discount + VAT + promo already included), deduct stock, update retailer stats,
+    and send Stripe transfers (with Stripe idempotency keys).
+    """
+    import logging
     from django.db.models import F
-    from paymentapp.models import RetailerOrder  # ✅ ADD THIS
+    from django.db.models.functions import Greatest
+    from django.utils import timezone
+    from retailerapp.models import RetailerProfile
 
-    products = ShopProduct.objects.filter(
-        id__in=[int(pid) for pid in product_ids if pid]
-    ).select_related('retailer')
-    
-    # ✅ Get quantities from line items
-    line_items = stripe.checkout.Session.list_line_items(session['id'])
-    quantity_map = {}
-    for item in line_items.data:
-        if 'Delivery' not in item.description:
-            # Match by price to get product
-            for product in products:
-                if int(product.market_price * 100) == item.price.unit_amount:
-                    quantity_map[product.id] = item.quantity
-                    break
-    
-    #================================================\
-    # ✅ NEW: Decrease product quantities
-    for product in products:
-        quantity_sold = quantity_map.get(product.id, 0)
-        if quantity_sold > 0:
-            # Update quantity atomically (prevents race conditions)
-            ShopProduct.objects.filter(id=product.id).update(
-                quantity=F('quantity') - quantity_sold
-            )
-            
-            ## ✅ CRITICAL: Refresh from DB to get updated quantity
-    #product.refresh_from_db()
-    # ✅ NEW: Refresh ALL products from DB after quantity updates
-    products = ShopProduct.objects.filter(
-        id__in=[int(pid) for pid in product_ids if pid]
-    ).select_related('retailer')
+    logger = logging.getLogger(__name__)
 
-    # ✅ NOW loop through FRESH products and update stock_status
-    for product in products:
-        if product.quantity <= 0:
-            product.stock_status = 'out_of_stock'
-        elif product.quantity <= 10:
-            product.stock_status = 'low_stock'
-        else:
-            product.stock_status = 'in_stock'
-        
-        product.save(update_fields=['stock_status'])
+    with transaction.atomic():
+        fields = {'status': 'completed', 'updated_at': timezone.now()}
+        if payment_intent_id:
+            fields['payment_intent_id'] = payment_intent_id
 
-    #================================================/
-    # ✅ Rest of the logic remains same (retailer splits)
-    retailer_totals = {}
-    total_amount = Decimal('0.00')
-    
-    for product in products:
-        retailer = product.retailer
-        quantity = quantity_map.get(product.id, 1)
-        product_total = product.market_price * quantity
-        
-        if retailer.id not in retailer_totals:
-            retailer_totals[retailer.id] = {
-                'retailer': retailer,
-                'product_amount': Decimal('0.00'),
-                'delivery_charge': retailer.delivery_charge,
-                'products': []  # ✅ ADD THIS
-            }
-        
-        retailer_totals[retailer.id]['product_amount'] += product_total
+        claimed = Payment.objects.filter(id=payment_id).exclude(status='completed').update(**fields)
+        if not claimed:
+            return False  # already processed
 
-        retailer_totals[retailer.id]['products'].append({  # ✅ ADD THIS
-            'product': product,
-            'quantity': quantity,
-            'unit_price': product.market_price,
-            'total': product_total
-        })
-        
-        total_amount += product_total
-    
-    
-    
-    #=====================================
-    # Get cart items grouped by retailer
-    '''
-    cart_items = ShoppingCart.objects.filter(user=payment.user).select_related(
-        'shop_product__retailer'
-    )
-    
-    retailer_totals = {}
-    total_amount = Decimal('0.00')
-    
-    for item in cart_items:
-        retailer = item.shop_product.retailer
-        product_total = item.shop_product.market_price * item.quantity
-        
-        if retailer.id not in retailer_totals:
-            retailer_totals[retailer.id] = {
-                'retailer': retailer,
-                'product_amount': Decimal('0.00'),
-                'delivery_charge': retailer.delivery_charge
-            }
-        
-        retailer_totals[retailer.id]['product_amount'] += product_total
-        total_amount += product_total
-    '''
-    # Distribute delivery
-    total_delivery = sum(r['delivery_charge'] for r in retailer_totals.values())
-    if total_delivery > Decimal('5.00'):
-        for data in retailer_totals.values():
-            proportion = data['product_amount'] / total_amount
-            data['delivery_share'] = (total_delivery * proportion).quantize(Decimal('0.01'))
-    else:
-        for data in retailer_totals.values():
-            data['delivery_share'] = data['delivery_charge']
-    
-    # Transfer to each retailer
-    for data in retailer_totals.values():
-        retailer = data['retailer']
-        product_amount = data['product_amount']
-        delivery_share = data['delivery_share']
-        subtotal = product_amount + delivery_share
-        
-        # Calculate platform fee on this retailer's portion
-        platform_fee_share = (subtotal * Decimal(str(settings.STRIPE_PLATFORM_FEE_PERCENT)) / Decimal('100')).quantize(Decimal('0.01'))
-        transfer_amount = subtotal - platform_fee_share
+        payment = Payment.objects.select_related('delivery_address').get(id=payment_id)
+        plan = payment.checkout_plan or {}
+        if not plan.get('retailers'):
+            return True  # legacy payment (processed by the old flow) - nothing more to do
 
-        transfer_id = None
-        transfer_status = 'pending'
-        try:
-            ## ✅ Create Stripe Transfer (NOT in checkout, in webhook)
-            transfer = stripe.Transfer.create(
-                amount=int(transfer_amount * 100),
-                currency='gbp',
-                destination=retailer.stripe_account_id,
-                transfer_group=payment.payment_intent_id,
-                metadata={
-                    'payment_id': payment.id,
-                    'retailer_id': retailer.id
-                }
-            )
-            transfer_id = None
-            transfer_status = 'pending'
-        except stripe.error.StripeError as e:
-            # Log error but continue with other transfers
-            transfer_status = 'failed'
-            print(f"Webhook: Transfer failed for retailer {retailer.id}: {str(e)}")
+        address = payment.delivery_address
 
-            # Record split
-            PaymentRetailerSplit.objects.create(
+        # Best effort: link transfers to the original charge so funds don't need to be "available" yet
+        source_txn = None
+        if payment.payment_intent_id:
+            try:
+                intent = stripe.PaymentIntent.retrieve(payment.payment_intent_id)
+                source_txn = getattr(intent, 'latest_charge', None)
+            except Exception:
+                source_txn = None
+
+        stock_deductions = {}
+
+        for entry in plan['retailers']:
+            retailer = RetailerProfile.objects.get(id=entry['retailer_id'])
+            product_amount = Decimal(entry['product_amount'])
+            delivery_share = Decimal(entry['delivery_share'])
+            platform_fee_share = Decimal(entry['platform_fee_share'])
+            transfer_amount = Decimal(entry['transfer_amount'])
+            subtotal = product_amount + delivery_share
+
+            split = PaymentRetailerSplit.objects.create(
                 payment=payment,
                 retailer=retailer,
                 product_amount=product_amount,
                 delivery_share=delivery_share,
                 platform_fee_share=platform_fee_share,
                 total_transfer_amount=transfer_amount,
-                # transfer_id=transfer.id,
-                # transfer_status='completed'
-                transfer_id=transfer_id,
-                transfer_status=transfer_status
+                transfer_status='pending',
             )
-            # ✅ NEW: Create RetailerOrder for each product
-            for product_data in data['products']:
+
+            order_count = 0
+            for item in entry['products']:
+                product = ShopProduct.objects.filter(id=item['product_id']).first()
+                if product is None:
+                    continue
                 RetailerOrder.objects.create(
                     payment=payment,
                     retailer=retailer,
-                    product=product_data['product'],
-                    product_name=product_data['product'].name,
-                    quantity=product_data['quantity'],
-                    unit_price=product_data['unit_price'],
-                    total_amount=product_data['total'],
-                    delivery_address_label=payment.delivery_address.address_label,
-                    delivery_full_address=payment.delivery_address.full_address,
-                    delivery_area=payment.delivery_address.area,
-                    delivery_postal_code=payment.delivery_address.postal_code,
-                    delivery_phone=payment.delivery_address.phone_number,
-                    status='pending'
+                    product=product,
+                    product_name=item['name'],
+                    quantity=item['quantity'],
+                    unit_price=Decimal(item['price']),
+                    total_amount=Decimal(item['total']),
+                    delivery_address_label=getattr(address, 'address_label', '') or '',
+                    delivery_full_address=getattr(address, 'full_address', '') or '',
+                    delivery_area=getattr(address, 'area', '') or '',
+                    delivery_postal_code=getattr(address, 'postal_code', None),
+                    delivery_phone=getattr(address, 'phone_number', '') or '',
+                    status='pending',
                 )
-            
-            # ✅ NEW: Update retailer stats
-            retailer.total_orders += len(data['products'])
-            retailer.total_sales += subtotal
-            retailer.total_pending += subtotal
-            retailer.save(update_fields=['total_orders', 'total_sales', 'total_pending'])
-        # except stripe.error.StripeError as e:
-        #     # Log error but continue with other transfers
-        #     PaymentRetailerSplit.objects.create(
-        #         payment=payment,
-        #         retailer=retailer,
-        #         product_amount=product_amount,
-        #         delivery_share=delivery_share,
-        #         platform_fee_share=platform_fee_share,
-        #         total_transfer_amount=transfer_amount,
-        #         transfer_status='failed'
-        #     )
-    
-    # Clear cart
-    # cart_items.delete()
+                order_count += 1
+                stock_deductions[product.id] = stock_deductions.get(product.id, 0) + int(item['quantity'])
+
+            RetailerProfile.objects.filter(id=retailer.id).update(
+                total_orders=F('total_orders') + order_count,
+                total_sales=F('total_sales') + subtotal,
+                total_pending=F('total_pending') + subtotal,
+            )
+
+            # ---- Stripe transfer (idempotent on Stripe side too) ----
+            try:
+                kwargs = dict(
+                    amount=int(transfer_amount * 100),
+                    currency='gbp',
+                    destination=retailer.stripe_account_id,
+                    transfer_group=str(payment.id),
+                    metadata={'payment_id': payment.id, 'retailer_id': retailer.id},
+                    idempotency_key=f"transfer-payment-{payment.id}-retailer-{retailer.id}",
+                )
+                if source_txn:
+                    kwargs['source_transaction'] = source_txn
+                transfer = stripe.Transfer.create(**kwargs)
+                split.transfer_id = transfer.id
+                split.transfer_status = 'completed'
+            except Exception as e:
+                split.transfer_status = 'failed'
+                logger.error(f"Transfer failed (payment {payment.id}, retailer {retailer.id}): {e}")
+            split.save(update_fields=['transfer_id', 'transfer_status'])
+
+        # ---- Stock deduction (paid + free items), never below 0 ----
+        for product_id, qty in stock_deductions.items():
+            ShopProduct.objects.filter(id=product_id).update(
+                quantity=Greatest(F('quantity') - qty, 0)
+            )
+        for product in ShopProduct.objects.filter(id__in=stock_deductions.keys()):
+            product.save(update_fields=['stock_status'])  # save() recalculates stock_status
+
+        return True
 
 # Add these imports at top
 from django.shortcuts import render
@@ -899,7 +728,16 @@ def payment_success_view(request):
 
         '''
         payment = Payment.objects.get(id=payment_id)
-        
+
+        # ✅ Fallback in case the webhook is delayed/missing. Idempotent: harmless if already processed.
+        if session.payment_status == 'paid':
+            try:
+                finalize_payment(payment.id, session.payment_intent)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+            payment.refresh_from_db()
+
         # Get card details (if available)
         card_last4 = '****'
         # if session.get('payment_method_details'):
@@ -1076,7 +914,7 @@ class RetailerMonthlySalesChartView(StandardResponseMixin, APIView):
             PaymentRetailerSplit.objects
             .filter(
                 retailer=retailer,
-                payment__status="pending",
+                payment__status__in=["pending", "completed"],
                 payment__created_at__year=year
             )
             .annotate(month=ExtractMonth("payment__created_at"))

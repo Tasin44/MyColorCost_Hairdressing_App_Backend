@@ -19,6 +19,12 @@ class Payment(models.Model):
     payment_intent_id = models.CharField(max_length=255, unique=True,        null=True,        # ✅ ADD THIS
     blank=True)       # ✅ ADD THIS)
     checkout_session_id = models.CharField(max_length=255, null=True, blank=True)
+
+    # Idempotency: same key => same checkout (prevents duplicate payments on double-tap/retry)
+    idempotency_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    # Snapshot of the per-retailer split/order plan computed at checkout.
+    # Orders, splits, stock deduction and transfers are created from this ONLY after payment is confirmed.
+    checkout_plan = models.JSONField(null=True, blank=True)
     
     # Amounts
     total_amount = models.DecimalField(max_digits=10, decimal_places=2)
@@ -85,11 +91,19 @@ class RetailerOrder(models.Model):
     """Individual order items per retailer"""
     STATUS_CHOICES = (
         ('pending', 'Pending'),
-        # ('processing', 'Processing'),
-        # ('shipped', 'Shipped'),
+        ('processing', 'Processing'),
+        ('shipped', 'Shipped'),
         ('delivered', 'Delivered'),
         ('cancelled', 'Cancelled'),
     )
+
+    ALLOWED_STATUS_TRANSITIONS = {
+        'pending': ['processing', 'shipped', 'delivered', 'cancelled'],
+        'processing': ['shipped', 'delivered', 'cancelled'],
+        'shipped': ['delivered', 'cancelled'],
+        'delivered': [],
+        'cancelled': [],
+    }
     
     id = models.AutoField(primary_key=True)
     

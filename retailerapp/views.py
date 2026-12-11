@@ -533,7 +533,7 @@ class RetailerOrderListView(StandardResponseMixin, APIView):
 
 
 class RetailerOrderDetailView(StandardResponseMixin, APIView):
-    """Update order status"""
+    """Update order status with strict transitions, stock restoration, stats sync, and email notification"""
     permission_classes = [IsAuthenticated]
     
     @transaction.atomic
@@ -546,27 +546,125 @@ class RetailerOrderDetailView(StandardResponseMixin, APIView):
         
         retailer = user.retailer_profile
         
-        from paymentapp.models import RetailerOrder
+        from decimal import Decimal
+        from django.db.models import F
+        from django.db.models.functions import Greatest
+        from paymentapp.models import RetailerOrder, PaymentRetailerSplit
+        from paymentapp.serializers import RetailerOrderSerializer
+        from retailerapp.models import RetailerProfile
+        from mixapp.models import ShopProduct
         
         try:
-            order = RetailerOrder.objects.get(id=order_id, retailer=retailer)
+            order = (
+                RetailerOrder.objects
+                .select_for_update()
+                .select_related('product', 'payment__user')
+                .get(id=order_id, retailer=retailer)
+            )
         except RetailerOrder.DoesNotExist:
             return self.error_response("Order not found", status_code=404)
         
-        new_status = request.data.get('status')
-        
-        if new_status not in ['pending', 'processing', 'shipped', 'delivered', 'cancelled']:
+        new_status = (request.data.get('status') or '').strip().lower()
+        valid_statuses = {'pending', 'processing', 'shipped', 'delivered', 'cancelled'}
+        if new_status not in valid_statuses:
             return self.error_response("Invalid status", status_code=400)
+
+        old_status = order.status
+        if new_status == old_status:
+            return self.success_response(
+                data=RetailerOrderSerializer(order).data,
+                message=f"Order is already '{old_status}'",
+                status_code=200
+            )
+
+        allowed_next = RetailerOrder.ALLOWED_STATUS_TRANSITIONS.get(old_status, [])
+        if new_status not in allowed_next:
+            return self.error_response(
+                f"Cannot change order status from '{old_status}' to '{new_status}'.",
+                status_code=400
+            )
         
         order.status = new_status
         order.save(update_fields=['status', 'updated_at'])
+
+        # Adjust retailer stats & inventory when moving into terminal states (delivered / cancelled)
+        active_states = ['pending', 'processing', 'shipped']
+        if old_status in active_states and new_status in ('delivered', 'cancelled'):
+            sibling_orders = RetailerOrder.objects.filter(
+                payment_id=order.payment_id,
+                retailer_id=retailer.id,
+            )
+            any_remaining_active = sibling_orders.filter(status__in=active_states).exists()
+            split = PaymentRetailerSplit.objects.filter(
+                payment_id=order.payment_id,
+                retailer_id=retailer.id,
+            ).first()
+            delivery_share = split.delivery_share if split else Decimal('0.00')
+
+            pending_deduction = order.total_amount + (
+                delivery_share if not any_remaining_active else Decimal('0.00')
+            )
+
+            if new_status == 'delivered':
+                RetailerProfile.objects.filter(id=retailer.id).update(
+                    total_pending=Greatest(F('total_pending') - pending_deduction, Decimal('0.00'))
+                )
+            elif new_status == 'cancelled':
+                all_cancelled = not sibling_orders.exclude(status='cancelled').exists()
+                sales_deduction = order.total_amount + (
+                    delivery_share if all_cancelled else Decimal('0.00')
+                )
+                RetailerProfile.objects.filter(id=retailer.id).update(
+                    total_pending=Greatest(F('total_pending') - pending_deduction, Decimal('0.00')),
+                    total_sales=Greatest(F('total_sales') - sales_deduction, Decimal('0.00')),
+                    total_cancelled=F('total_cancelled') + 1,
+                )
+                # Restore product stock
+                if order.product_id:
+                    ShopProduct.objects.filter(id=order.product_id).update(
+                        quantity=F('quantity') + order.quantity
+                    )
+                    product_obj = ShopProduct.objects.filter(id=order.product_id).first()
+                    if product_obj:
+                        product_obj.save(update_fields=['stock_status'])
+
+        # Best-effort async email notification to customer (never blocks or fails API)
+        customer_user = getattr(order.payment, 'user', None)
+        customer_email = getattr(customer_user, 'email', None)
+        if customer_email:
+            import threading
+            from django.conf import settings as dj_settings
+            from django.core.mail import send_mail
+
+            customer_name = getattr(customer_user, 'name', '') or 'Customer'
+            subject = f"Order #{order.id} Update: {new_status.capitalize()}"
+            body = (
+                f"Hi {customer_name},\n\n"
+                f"Your order #{order.id} ({order.product_name} x{order.quantity}) from "
+                f"{retailer.business_name} is now '{new_status.upper()}'.\n\n"
+                f"Thank you for shopping with My Colour Cost!"
+            )
+
+            def _notify():
+                try:
+                    if getattr(dj_settings, 'EMAIL_HOST_USER', ''):
+                        send_mail(
+                            subject=subject,
+                            message=body,
+                            from_email=dj_settings.DEFAULT_FROM_EMAIL,
+                            recipient_list=[customer_email],
+                            fail_silently=True,
+                        )
+                except Exception:
+                    pass
+
+            threading.Thread(target=_notify, daemon=True).start()
         
-        from paymentapp.serializers import RetailerOrderSerializer
         serializer = RetailerOrderSerializer(order)
         
         return self.success_response(
             data=serializer.data,
-            message="Order status updated",
+            message=f"Order status updated to {new_status}",
             status_code=200
         )
 
